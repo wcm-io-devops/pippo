@@ -1,6 +1,6 @@
 use std::{env, process};
 
-use argon2::Argon2;
+use argon2::{Algorithm, Argon2, Params, Version};
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use chacha20poly1305::aead::rand_core::RngCore;
 use chacha20poly1305::{
@@ -35,12 +35,28 @@ fn provide_secret_key() -> String {
 /// v2 envelope format (base64-encoded):
 /// [ version(1) | salt(16) | nonce(12) | ciphertext+tag(..) ]
 ///
-/// - salt: random per encryption, used for Argon2id key derivation (Argon2::default() is Argon2id)
+/// - salt: random per encryption, used for Argon2id key derivation (parameters pinned in `kdf()`)
 /// - nonce: random per encryption, required by ChaCha20Poly1305 (must never repeat for same key)
 /// - ciphertext includes authentication tag (integrity protection)
 const VERSION_V2: u8 = 2;
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 12;
+
+/// Argon2 parameters for the v2 key derivation.
+///
+/// These are pinned explicitly (they equal `Argon2::default()` of argon2 0.5/0.6) so that a
+/// dependency update changing the library defaults cannot silently break decryption of
+/// already stored `$enc2` values. Changing them requires a new envelope version.
+const ARGON2_M_COST_KIB: u32 = 19 * 1024;
+const ARGON2_T_COST: u32 = 2;
+const ARGON2_P_COST: u32 = 1;
+
+/// Argon2id (v0x13) instance used for v2 key derivation.
+fn kdf() -> Argon2<'static> {
+    let params = Params::new(ARGON2_M_COST_KIB, ARGON2_T_COST, ARGON2_P_COST, None)
+        .expect("Invalid Argon2 parameters");
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+}
 
 /// Encrypts a string and returns base64
 ///
@@ -75,7 +91,7 @@ fn encrypt_v2_base64(input: &str) -> String {
     OsRng.fill_bytes(&mut salt);
 
     // Derive a 32-byte key from password + salt using Argon2id
-    let argon2 = Argon2::default();
+    let argon2 = kdf();
     let mut key_bytes = [0u8; 32];
     argon2
         .hash_password_into(password.as_bytes(), &salt, &mut key_bytes)
@@ -130,7 +146,7 @@ fn decrypt_v2_base64(b64: &str) -> Result<String, String> {
     let password = provide_secret_key();
 
     // Re-derive key
-    let argon2 = Argon2::default();
+    let argon2 = kdf();
     let mut key_bytes = [0u8; 32];
     argon2
         .hash_password_into(password.as_bytes(), salt, &mut key_bytes)

@@ -284,6 +284,28 @@ mod tests {
         });
     }
 
+    /// Known-answer test: a `$enc2` value created with argon2 0.5.3 / chacha20poly1305 0.10.
+    ///
+    /// Round-trip tests above would stay green if a dependency update changed the key
+    /// derivation (e.g. different `Argon2::default()` parameters). This fixed value makes
+    /// sure secrets that are already stored in variable files can still be decrypted.
+    #[test]
+    fn known_answer_enc2() {
+        with_cryptkey("Test 123@!", || {
+            let stored = "$enc2 AlL2E+HWk6s2CztB1L9CrY6YOmRH5Ryqc9C/xMNQfwmDA2XXOZggjIk8wXLf63sPP//dXWoZEeGqJQ==";
+            assert_eq!("golden-secret", decrypt(stored.to_string()));
+        });
+    }
+
+    /// Known-answer test: a legacy `$enc` value created with magic-crypt (AES-256).
+    #[test]
+    fn known_answer_enc_legacy() {
+        with_cryptkey("Test 123@!", || {
+            let stored = "$enc kI2HNKl6qVNswMcekxaBiv/EbBHoTwoTXRQka8G7T1Y=";
+            assert_eq!("legacy-golden-secret", decrypt(stored.to_string()));
+        });
+    }
+
     #[test]
     fn nondeterministic_output() {
         with_cryptkey("Test 123@!", || {
